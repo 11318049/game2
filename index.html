@@ -1,0 +1,970 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>小鼴鼠出沒！</title>
+    <!-- 引入 Google Fonts 圓體字型，增加可愛感 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+    
+    <!-- 引入 Phaser 3 (負責場景、計時器、狀態管理與互動邏輯) -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <!-- 引入 PixiJS 7 (負責高品質 2D 向量圖形繪製與柔和渲染) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pixi.js/7.3.2/pixi.min.js"></script>
+
+    <style>
+        /* 全域樣式設定 */
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #FFF8E1; /* 奶油黃背景 */
+            font-family: 'M PLUS Rounded 1c', 'Noto Sans TC', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+        }
+
+        /* 遊戲主容器：自適應螢幕大小並置中 */
+        #game-wrapper {
+            position: relative;
+            width: 100%;
+            max-width: 480px;
+            height: 100%;
+            max-height: 760px;
+            background-color: #A8E08C; /* 草地綠 */
+            border-radius: 28px;
+            box-shadow: 0 16px 36px rgba(139, 94, 60, 0.22), 0 0 0 8px #FFF3C4;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 手機全螢幕微調 */
+        @media (max-width: 500px) {
+            #game-wrapper {
+                border-radius: 0;
+                max-height: 100%;
+                box-shadow: none;
+            }
+        }
+
+        /* 畫布層疊容器 */
+        #canvas-stage {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            flex: 1;
+        }
+
+        /* PixiJS 視覺層 (底層) */
+        #pixi-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        /* Phaser 邏輯與互動層 (上層透明) */
+        #phaser-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 2;
+        }
+
+        /* UI 覆蓋層 (開始畫面、結算畫面、HUD) */
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            pointer-events: none; /* 預設穿透點擊事件至遊戲層 */
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* 遊戲進行中的頂部資訊列 (HUD) */
+        #hud {
+            position: absolute;
+            top: 20px;
+            left: 0;
+            width: 100%;
+            padding: 0 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 15;
+            pointer-events: none;
+            opacity: 0;
+            transform: translateY(-10px);
+            transition: opacity 0.3s ease, transform 0.3s ease;
+        }
+
+        #hud.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .hud-badge {
+            background: rgba(255, 250, 232, 0.95);
+            border: 3px solid #D9B382;
+            border-radius: 20px;
+            padding: 8px 18px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            box-shadow: 0 4px 10px rgba(139, 94, 60, 0.15);
+            color: #6E472B;
+            font-weight: 800;
+            font-size: 1.2rem;
+        }
+
+        .hud-label {
+            font-size: 0.9rem;
+            color: #A67C52;
+            font-weight: 700;
+        }
+
+        /* 卡片面板 (開始 / 結算畫面) */
+        .modal-card {
+            background: rgba(255, 248, 225, 0.96);
+            border: 4px solid #E6C896;
+            border-radius: 32px;
+            padding: 36px 28px;
+            width: 85%;
+            max-width: 340px;
+            text-align: center;
+            box-shadow: 0 12px 28px rgba(110, 71, 43, 0.25);
+            pointer-events: auto;
+            transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.3s ease;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        /* 標題樣式 */
+        .game-title {
+            font-size: 2.1rem;
+            font-weight: 900;
+            color: #6E472B;
+            margin: 0 0 12px 0;
+            text-shadow: 0 3px 0 #FFF;
+            letter-spacing: 1px;
+        }
+
+        .game-subtitle {
+            font-size: 1rem;
+            color: #8C6239;
+            line-height: 1.6;
+            margin: 0 0 28px 0;
+            font-weight: 500;
+        }
+
+        /* 可愛的小鼴鼠圖示 (SVG) */
+        .mascot-svg {
+            width: 110px;
+            height: 95px;
+            margin: 0 auto 14px auto;
+            animation: gentleBounce 2.2s infinite ease-in-out;
+        }
+
+        @keyframes gentleBounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-8px); }
+        }
+
+        /* 最終分數展示 */
+        .score-display {
+            background: #FFFDF7;
+            border: 3px dashed #D9B382;
+            border-radius: 20px;
+            padding: 16px;
+            margin: 16px 0 26px 0;
+        }
+
+        .score-display .label {
+            font-size: 0.95rem;
+            color: #A67C52;
+            font-weight: 700;
+        }
+
+        .score-display .value {
+            font-size: 3rem;
+            font-weight: 900;
+            color: #E07A5F;
+            line-height: 1.2;
+        }
+
+        /* 圓角柔和陰影按鈕 */
+        .btn-primary {
+            background: linear-gradient(180deg, #8FD16B 0%, #6BB34B 100%);
+            color: #FFFFFF;
+            border: none;
+            border-bottom: 5px solid #539137;
+            border-radius: 999px;
+            padding: 14px 36px;
+            font-size: 1.25rem;
+            font-weight: 800;
+            font-family: inherit;
+            cursor: pointer;
+            box-shadow: 0 6px 14px rgba(107, 179, 75, 0.35);
+            transition: transform 0.1s ease, border-bottom-width 0.1s ease, box-shadow 0.1s ease;
+            outline: none;
+        }
+
+        .btn-primary:hover {
+            filter: brightness(1.04);
+        }
+
+        .btn-primary:active {
+            transform: translateY(3px);
+            border-bottom-width: 2px;
+            box-shadow: 0 3px 6px rgba(107, 179, 75, 0.3);
+        }
+
+        /* 時間剩下最後 5 秒的提醒效果 */
+        .time-warning {
+            color: #E05A47 !important;
+            animation: pulseText 0.6s infinite alternate;
+        }
+
+        @keyframes pulseText {
+            from { transform: scale(1); }
+            to { transform: scale(1.12); }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-wrapper">
+        <!-- 遊戲頂部 HUD (分數與倒數計時) -->
+        <div id="hud">
+            <div class="hud-badge">
+                <span class="hud-label">分數</span>
+                <span id="score-text">0</span>
+            </div>
+            <div class="hud-badge">
+                <span class="hud-label">時間</span>
+                <span id="time-text">30</span><span class="hud-label">秒</span>
+            </div>
+        </div>
+
+        <!-- 畫布層疊區域 -->
+        <div id="canvas-stage">
+            <!-- PixiJS 渲染層 -->
+            <div id="pixi-container"></div>
+            <!-- Phaser 互動邏輯層 -->
+            <div id="phaser-container"></div>
+        </div>
+
+        <!-- 開始畫面 UI -->
+        <div id="start-screen" class="ui-layer">
+            <div class="modal-card">
+                <!-- 內嵌 SVG 可愛小鼴鼠 -->
+                <svg class="mascot-svg" viewBox="0 0 120 100" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 泥土洞口 -->
+                    <ellipse cx="60" cy="84" rx="48" ry="12" fill="#8D6346"/>
+                    <ellipse cx="60" cy="81" rx="40" ry="8" fill="#543622"/>
+                    <!-- 圓滾滾身體 -->
+                    <path d="M26 82 C26 38, 94 38, 94 82 Z" fill="#B5835A" stroke="#7A5233" stroke-width="3"/>
+                    <!-- 淺色肚皮/臉龐 -->
+                    <ellipse cx="60" cy="68" rx="22" ry="16" fill="#E6C9A8"/>
+                    <!-- 腮紅 -->
+                    <ellipse cx="38" cy="64" rx="6" ry="3.5" fill="#F4A298" opacity="0.8"/>
+                    <ellipse cx="82" cy="64" rx="6" ry="3.5" fill="#F4A298" opacity="0.8"/>
+                    <!-- 圓圓眼睛 -->
+                    <circle cx="46" cy="54" r="4.5" fill="#3D2618"/>
+                    <circle cx="44.5" cy="52.5" r="1.5" fill="#FFFFFF"/>
+                    <circle cx="74" cy="54" r="4.5" fill="#3D2618"/>
+                    <circle cx="72.5" cy="52.5" r="1.5" fill="#FFFFFF"/>
+                    <!-- 粉紅小鼻子 -->
+                    <ellipse cx="60" cy="62" rx="6" ry="4.5" fill="#F08A8A"/>
+                    <ellipse cx="58" cy="60.5" rx="2" ry="1.2" fill="#FFFFFF" opacity="0.7"/>
+                    <!-- 微笑嘴巴 -->
+                    <path d="M55 68 Q60 73 65 68" fill="none" stroke="#7A5233" stroke-width="2.5" stroke-linecap="round"/>
+                </svg>
+                <h1 class="game-title">小鼴鼠出沒！</h1>
+                <p class="game-subtitle">
+                    在 30 秒內，點擊從草地洞口<br>
+                    隨機冒出來的小鼴鼠來得分吧！
+                </p>
+                <button id="start-btn" class="btn-primary">開始遊戲</button>
+            </div>
+        </div>
+
+        <!-- 結算畫面 UI -->
+        <div id="gameover-screen" class="ui-layer hidden">
+            <div class="modal-card">
+                <h1 class="game-title">遊戲結束！</h1>
+                <div class="score-display">
+                    <div class="label">最終得分</div>
+                    <div id="final-score" class="value">0</div>
+                </div>
+                <button id="restart-btn" class="btn-primary">重新開始</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ==========================================
+         * 遊戲全域設定與常數
+         * ==========================================
+         */
+        const GAME_CONFIG = {
+            duration: 30,          // 遊戲總秒數：30秒
+            gridRows: 3,           // 3x3 陣列
+            gridCols: 3,
+            moleStayMin: 750,      // 鼴鼠停留最短時間 (ms)
+            moleStayMax: 1200,     // 鼴鼠停留最長時間 (ms)
+            spawnDelayMin: 250,    // 下一隻出現前的最短間隔 (ms)
+            spawnDelayMax: 550,    // 下一隻出現前的最長間隔 (ms)
+            colors: {
+                grassLight: 0xB8E994,
+                grassDark: 0x9CD979,
+                dirtRim: 0xC69C6D,
+                dirtInner: 0x5C3A21,
+                moleBody: 0xB5835A,
+                moleStroke: 0x7A5233,
+                moleBelly: 0xE6C9A8,
+                nosePink: 0xF08A8A,
+                blush: 0xF4A298,
+                eye: 0x3D2618
+            }
+        };
+
+        /**
+         * ==========================================
+         * PixiJS 視覺渲染模組 (負責所有可愛的 2D 圖像)
+         * ==========================================
+         */
+        const PixiRenderer = {
+            app: null,
+            width: 480,
+            height: 760,
+            holePositions: [],     // 儲存 9 個洞口的中心座標
+            moles: [],             // 儲存 9 隻小鼴鼠的顯示物件與動畫狀態
+            particles: [],         // 點擊特效粒子 (星星/愛心/+1)
+
+            // 初始化 PixiJS 畫布
+            init(container, width, height) {
+                this.width = width;
+                this.height = height;
+
+                this.app = new PIXI.Application({
+                    width: width,
+                    height: height,
+                    backgroundColor: 0xA8E08C,
+                    antialias: true,
+                    resolution: window.devicePixelRatio || 1,
+                    autoDensity: true
+                });
+
+                container.innerHTML = '';
+                container.appendChild(this.app.view);
+
+                // 繪製草地背景
+                this.drawBackground();
+                // 計算並繪製 3x3 洞口與小鼴鼠
+                this.setupGrid();
+
+                // 啟動 PixiJS 專屬動畫迴圈 (負責滑順的進出動畫與粒子)
+                this.app.ticker.add((delta) => this.updateAnimations(delta));
+            },
+
+            // 調整視窗大小時重新適配
+            resize(width, height) {
+                if (!this.app) return;
+                this.width = width;
+                this.height = height;
+                this.app.renderer.resize(width, height);
+                this.app.stage.removeChildren();
+                this.holePositions = [];
+                this.moles = [];
+                this.particles = [];
+                this.drawBackground();
+                this.setupGrid();
+            },
+
+            // 繪製療癒的草地場景
+            drawBackground() {
+                const bg = new PIXI.Graphics();
+
+                // 柔和的草地色塊漸層感 (圓弧丘陵)
+                bg.beginFill(GAME_CONFIG.colors.grassLight);
+                bg.drawEllipse(this.width * 0.25, this.height * 0.22, this.width * 0.7, this.height * 0.25);
+                bg.drawEllipse(this.width * 0.8, this.height * 0.75, this.width * 0.65, this.height * 0.3);
+                bg.endFill();
+
+                // 點綴幾株可愛的小草與小花
+                const decoCoords = [
+                    { x: 0.12, y: 0.16, type: 'flower' },
+                    { x: 0.86, y: 0.19, type: 'grass' },
+                    { x: 0.15, y: 0.86, type: 'grass' },
+                    { x: 0.84, y: 0.88, type: 'flower' },
+                    { x: 0.5,  y: 0.14, type: 'grass' }
+                ];
+
+                decoCoords.forEach(item => {
+                    const gx = this.width * item.x;
+                    const gy = this.height * item.y;
+                    if (item.type === 'grass') {
+                        bg.lineStyle(3, 0x7BC45A, 0.8);
+                        bg.moveTo(gx, gy);
+                        bg.quadraticCurveTo(gx - 6, gy - 12, gx - 10, gy - 14);
+                        bg.moveTo(gx, gy);
+                        bg.quadraticCurveTo(gx + 5, gy - 14, gx + 10, gy - 16);
+                        bg.lineStyle(0);
+                    } else {
+                        // 小白花
+                        bg.beginFill(0xFFFFFF, 0.9);
+                        for (let i = 0; i < 5; i++) {
+                            const angle = (i / 5) * Math.PI * 2;
+                            bg.drawCircle(gx + Math.cos(angle) * 6, gy + Math.sin(angle) * 6, 4.5);
+                        }
+                        bg.endFill();
+                        bg.beginFill(0xFFE066);
+                        bg.drawCircle(gx, gy, 3.8);
+                        bg.endFill();
+                    }
+                });
+
+                this.app.stage.addChild(bg);
+            },
+
+            // 建立 3x3 整齊排列的鼴鼠洞與角色
+            setupGrid() {
+                const startY = this.height * 0.27;
+                const gridHeight = this.height * 0.58;
+                const gridWidth = Math.min(this.width * 0.88, 390);
+                const startX = (this.width - gridWidth) / 2;
+
+                const cellW = gridWidth / GAME_CONFIG.gridCols;
+                const cellH = gridHeight / GAME_CONFIG.gridRows;
+                const holeRadiusX = Math.min(cellW * 0.39, 48);
+                const holeRadiusY = holeRadiusX * 0.42;
+
+                let index = 0;
+                for (let row = 0; row < GAME_CONFIG.gridRows; row++) {
+                    for (let col = 0; col < GAME_CONFIG.gridCols; col++) {
+                        const cx = startX + cellW * (col + 0.5);
+                        const cy = startY + cellH * (row + 0.55);
+
+                        this.holePositions.push({
+                            x: cx,
+                            y: cy,
+                            hitRadius: Math.min(cellW, cellH) * 0.46
+                        });
+
+                        // 1. 繪製洞口底部陰影與深色洞穴
+                        const holeBack = new PIXI.Graphics();
+                        holeBack.beginFill(0x8CC46E); // 洞口周圍草地微暗
+                        holeBack.drawEllipse(cx, cy + 4, holeRadiusX + 12, holeRadiusY + 10);
+                        holeBack.endFill();
+
+                        holeBack.beginFill(GAME_CONFIG.colors.dirtRim); // 泥土邊緣
+                        holeBack.drawEllipse(cx, cy, holeRadiusX + 6, holeRadiusY + 5);
+                        holeBack.endFill();
+
+                        holeBack.beginFill(GAME_CONFIG.colors.dirtInner); // 洞內深咖啡色
+                        holeBack.drawEllipse(cx, cy, holeRadiusX, holeRadiusY);
+                        holeBack.endFill();
+                        this.app.stage.addChild(holeBack);
+
+                        // 2. 建立遮罩 (讓鼴鼠從洞裡冒出來，下半部會被隱藏)
+                        const mask = new PIXI.Graphics();
+                        mask.beginFill(0xFFFFFF);
+                        // 遮罩範圍包含洞口上方，底部切齊洞口邊緣
+                        mask.drawRect(cx - holeRadiusX - 20, cy - holeRadiusX * 2.2, (holeRadiusX + 20) * 2, holeRadiusX * 2.2 + holeRadiusY * 0.85);
+                        mask.endFill();
+                        this.app.stage.addChild(mask);
+
+                        // 3. 建立小鼴鼠角色容器
+                        const moleContainer = this.createCuteMole(holeRadiusX * 0.88);
+                        moleContainer.x = cx;
+                        moleContainer.y = cy + holeRadiusX * 1.6; // 預設完全躲在洞底
+                        moleContainer.mask = mask;
+                        this.app.stage.addChild(moleContainer);
+
+                        // 4. 繪製洞口前緣 (增加立體遮擋感)
+                        const holeFront = new PIXI.Graphics();
+                        holeFront.beginFill(GAME_CONFIG.colors.dirtRim);
+                        holeFront.drawEllipse(cx, cy + holeRadiusY * 0.72, holeRadiusX * 0.92, holeRadiusY * 0.42);
+                        holeFront.endFill();
+                        this.app.stage.addChild(holeFront);
+
+                        // 儲存狀態供動畫使用
+                        this.moles.push({
+                            index: index,
+                            container: moleContainer,
+                            baseY: cy + holeRadiusY * 0.55,
+                            hiddenY: cy + holeRadiusX * 1.75,
+                            shownY: cy - holeRadiusY * 0.15,
+                            targetY: cy + holeRadiusX * 1.75,
+                            state: 'hidden', // 'hidden', 'rising', 'shown', 'hiding', 'hit'
+                            hitTimer: 0,
+                            happyEyes: moleContainer.getChildByName('happyEyes'),
+                            normalEyes: moleContainer.getChildByName('normalEyes')
+                        });
+
+                        index++;
+                    }
+                }
+            },
+
+            // 繪製圓滾滾、表情可愛的小鼴鼠
+            createCuteMole(scaleSize) {
+                const mole = new PIXI.Container();
+                const r = scaleSize;
+
+                const body = new PIXI.Graphics();
+                // 圓滾滾的身體
+                body.lineStyle(3, GAME_CONFIG.colors.moleStroke, 1);
+                body.beginFill(GAME_CONFIG.colors.moleBody);
+                body.drawRoundedRect(-r, -r * 1.65, r * 2, r * 2.1, r);
+                body.endFill();
+
+                // 淺米色肚子/臉龐
+                body.lineStyle(0);
+                body.beginFill(GAME_CONFIG.colors.moleBelly);
+                body.drawEllipse(0, -r * 0.42, r * 0.65, r * 0.5);
+                body.endFill();
+
+                // 腮紅
+                body.beginFill(GAME_CONFIG.colors.blush, 0.8);
+                body.drawEllipse(-r * 0.55, -r * 0.58, r * 0.18, r * 0.1);
+                body.drawEllipse(r * 0.55, -r * 0.58, r * 0.18, r * 0.1);
+                body.endFill();
+
+                // 粉紅色小鼻子
+                body.beginFill(GAME_CONFIG.colors.nosePink);
+                body.drawEllipse(0, -r * 0.66, r * 0.18, r * 0.13);
+                body.endFill();
+                body.beginFill(0xFFFFFF, 0.7);
+                body.drawCircle(-r * 0.06, -r * 0.7, r * 0.04);
+                body.endFill();
+
+                // 可愛微笑
+                body.lineStyle(2.5, GAME_CONFIG.colors.moleStroke, 1);
+                body.arc(0, -r * 0.52, r * 0.16, 0.2, Math.PI - 0.2);
+
+                mole.addChild(body);
+
+                // 一般眼睛群組 (圓圓發亮)
+                const normalEyes = new PIXI.Graphics();
+                normalEyes.name = 'normalEyes';
+                normalEyes.beginFill(GAME_CONFIG.colors.eye);
+                normalEyes.drawCircle(-r * 0.36, -r * 0.92, r * 0.12);
+                normalEyes.drawCircle(r * 0.36, -r * 0.92, r * 0.12);
+                normalEyes.endFill();
+                // 眼睛高光
+                normalEyes.beginFill(0xFFFFFF);
+                normalEyes.drawCircle(-r * 0.4, -r * 0.96, r * 0.045);
+                normalEyes.drawCircle(r * 0.32, -r * 0.96, r * 0.045);
+                normalEyes.endFill();
+                mole.addChild(normalEyes);
+
+                // 被打到時的暈眩/瞇眼表情 ( > < )
+                const happyEyes = new PIXI.Graphics();
+                happyEyes.name = 'happyEyes';
+                happyEyes.lineStyle(3, GAME_CONFIG.colors.eye, 1);
+                // 左眼 >
+                happyEyes.moveTo(-r * 0.48, -r * 1.0);
+                happyEyes.lineTo(-r * 0.26, -r * 0.92);
+                happyEyes.lineTo(-r * 0.48, -r * 0.84);
+                // 右眼 <
+                happyEyes.moveTo(r * 0.48, -r * 1.0);
+                happyEyes.lineTo(r * 0.26, -r * 0.92);
+                happyEyes.lineTo(r * 0.48, -r * 0.84);
+                happyEyes.visible = false;
+                mole.addChild(happyEyes);
+
+                return mole;
+            },
+
+            // 控制指定洞口的鼴鼠出現
+            showMole(index) {
+                const m = this.moles[index];
+                if (!m) return;
+                m.state = 'rising';
+                m.targetY = m.shownY;
+                m.normalEyes.visible = true;
+                m.happyEyes.visible = false;
+                m.container.scale.set(1, 1);
+            },
+
+            // 控制指定洞口的鼴鼠縮回
+            hideMole(index) {
+                const m = this.moles[index];
+                if (!m) return;
+                m.state = 'hiding';
+                m.targetY = m.hiddenY;
+            },
+
+            // 擊中鼴鼠時的可愛回饋動畫與特效
+            hitMole(index) {
+                const m = this.moles[index];
+                if (!m) return;
+                m.state = 'hit';
+                m.hitTimer = 18; // 約 0.3 秒後縮回
+                m.normalEyes.visible = false;
+                m.happyEyes.visible = true;
+                // 輕微壓扁 Q 彈效果
+                m.container.scale.set(1.18, 0.82);
+
+                // 在洞口上方產生 +1 與小星星特效
+                const pos = this.holePositions[index];
+                this.spawnHitEffect(pos.x, pos.y - 45);
+            },
+
+            // 產生 +1 漂浮文字與星星粒子
+            spawnHitEffect(x, y) {
+                // +1 文字
+                const txt = new PIXI.Text('+1', {
+                    fontFamily: 'M PLUS Rounded 1c, Noto Sans TC, sans-serif',
+                    fontSize: 32,
+                    fontWeight: '900',
+                    fill: '#FFE066',
+                    stroke: '#7A5233',
+                    strokeThickness: 5
+                });
+                txt.anchor.set(0.5);
+                txt.x = x;
+                txt.y = y;
+                this.app.stage.addChild(txt);
+                this.particles.push({
+                    obj: txt,
+                    vx: 0,
+                    vy: -2.2,
+                    life: 1.0,
+                    decay: 0.035,
+                    type: 'text'
+                });
+
+                // 柔和星星/圓點粒子
+                const colors = [0xFFE066, 0xFFB5A7, 0xFFFFFF];
+                for (let i = 0; i < 6; i++) {
+                    const p = new PIXI.Graphics();
+                    p.beginFill(colors[i % colors.length]);
+                    p.drawCircle(0, 0, 5 + Math.random() * 4);
+                    p.endFill();
+                    p.x = x;
+                    p.y = y + 10;
+                    const angle = (i / 6) * Math.PI * 2 + Math.random() * 0.5;
+                    const speed = 2.5 + Math.random() * 2;
+                    this.app.stage.addChild(p);
+                    this.particles.push({
+                        obj: p,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed - 1.5,
+                        life: 1.0,
+                        decay: 0.05,
+                        type: 'dot'
+                    });
+                }
+            },
+
+            // 全部立即隱藏 (遊戲開始/結束時呼叫)
+            resetAllMoles() {
+                this.moles.forEach(m => {
+                    m.state = 'hidden';
+                    m.targetY = m.hiddenY;
+                    m.container.y = m.hiddenY;
+                    m.container.scale.set(1, 1);
+                    m.normalEyes.visible = true;
+                    m.happyEyes.visible = false;
+                });
+            },
+
+            // 每幀更新動畫
+            updateAnimations(delta) {
+                // 更新 9 隻鼴鼠的平移動畫
+                this.moles.forEach(m => {
+                    // 平滑緩動 (Lerp)
+                    const speed = m.state === 'rising' ? 0.28 : 0.22;
+                    m.container.y += (m.targetY - m.container.y) * speed * delta;
+
+                    // 恢復 Q 彈縮放
+                    m.container.scale.x += (1 - m.container.scale.x) * 0.2 * delta;
+                    m.container.scale.y += (1 - m.container.scale.y) * 0.2 * delta;
+
+                    if (m.state === 'hit') {
+                        m.hitTimer -= delta;
+                        if (m.hitTimer <= 0) {
+                            m.state = 'hiding';
+                            m.targetY = m.hiddenY;
+                        }
+                    }
+                });
+
+                // 更新特效粒子
+                for (let i = this.particles.length - 1; i >= 0; i--) {
+                    const p = this.particles[i];
+                    p.obj.x += p.vx * delta;
+                    p.obj.y += p.vy * delta;
+                    p.life -= p.decay * delta;
+                    p.obj.alpha = Math.max(0, p.life);
+                    if (p.type === 'dot') {
+                        p.obj.scale.set(p.life);
+                    }
+
+                    if (p.life <= 0) {
+                        this.app.stage.removeChild(p.obj);
+                        p.obj.destroy();
+                        this.particles.splice(i, 1);
+                    }
+                }
+            }
+        };
+
+        /**
+         * ==========================================
+         * Phaser 3 遊戲邏輯與場景管理模組
+         * ==========================================
+         */
+        let phaserGame = null;
+        let currentScore = 0;
+        let timeLeft = GAME_CONFIG.duration;
+
+        // UI DOM 參照
+        const ui = {
+            hud: document.getElementById('hud'),
+            scoreText: document.getElementById('score-text'),
+            timeText: document.getElementById('time-text'),
+            startScreen: document.getElementById('start-screen'),
+            gameoverScreen: document.getElementById('gameover-screen'),
+            finalScore: document.getElementById('final-score'),
+            startBtn: document.getElementById('start-btn'),
+            restartBtn: document.getElementById('restart-btn')
+        };
+
+        // 定義 Phaser 主遊戲場景
+        class MainGameScene extends Phaser.Scene {
+            constructor() {
+                super({ key: 'MainGameScene' });
+                this.isPlaying = false;
+                this.activeMoleIndex = -1; // 目前冒出的唯一一隻鼴鼠索引
+                this.countdownTimer = null;
+                this.spawnTimer = null;
+                this.hideTimer = null;
+            }
+
+            create() {
+                // 註冊全局滑鼠/觸控點擊事件 (由 Phaser 統一管理點擊判定)
+                this.input.on('pointerdown', (pointer) => {
+                    if (!this.isPlaying) return;
+                    this.handleBoardClick(pointer.x, pointer.y);
+                });
+
+                // 監聽來自外部按鈕的啟動事件
+                this.events.on('start-game', this.startGame, this);
+            }
+
+            // 開始遊戲：重置狀態與啟動計時器
+            startGame() {
+                this.isPlaying = true;
+                this.activeMoleIndex = -1;
+                currentScore = 0;
+                timeLeft = GAME_CONFIG.duration;
+
+                // 更新 HUD
+                ui.scoreText.textContent = currentScore;
+                ui.timeText.textContent = timeLeft;
+                ui.timeText.classList.remove('time-warning');
+                ui.hud.classList.add('visible');
+
+                // 隱藏選單畫面
+                ui.startScreen.classList.add('hidden');
+                ui.gameoverScreen.classList.add('hidden');
+
+                // 重置 PixiJS 角色
+                PixiRenderer.resetAllMoles();
+
+                // 清除舊的計時器
+                this.clearTimers();
+
+                // 啟動 30 秒倒數計時器 (每秒觸發一次)
+                this.countdownTimer = this.time.addEvent({
+                    delay: 1000,
+                    loop: true,
+                    callback: () => {
+                        timeLeft--;
+                        ui.timeText.textContent = timeLeft;
+
+                        // 最後 5 秒提醒
+                        if (timeLeft <= 5 && timeLeft > 0) {
+                            ui.timeText.classList.add('time-warning');
+                        }
+
+                        // 時間歸零，結束遊戲
+                        if (timeLeft <= 0) {
+                            this.endGame();
+                        }
+                    }
+                });
+
+                // 隨機生成第一隻小鼴鼠
+                this.scheduleNextMole();
+            }
+
+            // 排程下一隻小鼴鼠出現
+            scheduleNextMole() {
+                if (!this.isPlaying) return;
+
+                const delay = Phaser.Math.Between(GAME_CONFIG.spawnDelayMin, GAME_CONFIG.spawnDelayMax);
+                this.spawnTimer = this.time.delayedCall(delay, () => {
+                    if (!this.isPlaying) return;
+
+                    // 隨機選擇一個洞口 (0~8)
+                    const randomIndex = Phaser.Math.Between(0, 8);
+                    this.activeMoleIndex = randomIndex;
+                    PixiRenderer.showMole(randomIndex);
+
+                    // 設定停留時間，時間到沒點到就縮回去
+                    const stayDuration = Phaser.Math.Between(GAME_CONFIG.moleStayMin, GAME_CONFIG.moleStayMax);
+                    this.hideTimer = this.time.delayedCall(stayDuration, () => {
+                        if (this.activeMoleIndex === randomIndex) {
+                            PixiRenderer.hideMole(randomIndex);
+                            this.activeMoleIndex = -1;
+                        }
+                        this.scheduleNextMole();
+                    });
+                });
+            }
+
+            // 處理點擊事件 (判定是否點中目前出現的鼴鼠)
+            handleBoardClick(x, y) {
+                // 如果畫面上沒有鼴鼠，點擊空洞不增加分數
+                if (this.activeMoleIndex === -1) return;
+
+                const targetPos = PixiRenderer.holePositions[this.activeMoleIndex];
+                if (!targetPos) return;
+
+                // 計算點擊位置與鼴鼠洞中心的距離 (往上偏移一點，符合鼴鼠身體位置)
+                const dist = Phaser.Math.Distance.Between(x, y, targetPos.x, targetPos.y - 22);
+
+                if (dist <= targetPos.hitRadius) {
+                    // 成功點擊到小鼴鼠！
+                    const hitIndex = this.activeMoleIndex;
+                    this.activeMoleIndex = -1;
+
+                    // 取消自動縮回計時器
+                    if (this.hideTimer) {
+                        this.hideTimer.remove();
+                        this.hideTimer = null;
+                    }
+
+                    // 增加分數並即時更新 HUD
+                    currentScore += 1;
+                    ui.scoreText.textContent = currentScore;
+
+                    // 播放 PixiJS 擊中動畫與 +1 特效
+                    PixiRenderer.hitMole(hitIndex);
+
+                    // 安排下一隻鼴鼠出現
+                    this.scheduleNextMole();
+                }
+            }
+
+            // 結束遊戲：停止計時、顯示結算畫面
+            endGame() {
+                this.isPlaying = false;
+                this.activeMoleIndex = -1;
+                this.clearTimers();
+
+                PixiRenderer.resetAllMoles();
+
+                // 隱藏 HUD，顯示結算畫面與最終得分
+                ui.hud.classList.remove('visible');
+                ui.timeText.classList.remove('time-warning');
+                ui.finalScore.textContent = currentScore;
+                ui.gameoverScreen.classList.remove('hidden');
+            }
+
+            // 安全清除所有 Phaser 計時器
+            clearTimers() {
+                if (this.countdownTimer) {
+                    this.countdownTimer.remove();
+                    this.countdownTimer = null;
+                }
+                if (this.spawnTimer) {
+                    this.spawnTimer.remove();
+                    this.spawnTimer = null;
+                }
+                if (this.hideTimer) {
+                    this.hideTimer.remove();
+                    this.hideTimer = null;
+                }
+            }
+        }
+
+        /**
+         * ==========================================
+         * 初始化與啟動入口
+         * ==========================================
+         */
+        window.onload = function () {
+            const stageEl = document.getElementById('canvas-stage');
+            const pixiContainer = document.getElementById('pixi-container');
+            const rect = stageEl.getBoundingClientRect();
+
+            // 1. 初始化 PixiJS 渲染層
+            PixiRenderer.init(pixiContainer, rect.width, rect.height);
+
+            // 2. 初始化 Phaser 3 邏輯與互動層 (透明背景，疊在 PixiJS 之上)
+            phaserGame = new Phaser.Game({
+                type: Phaser.CANVAS,
+                width: rect.width,
+                height: rect.height,
+                parent: 'phaser-container',
+                transparent: true,
+                scene: [MainGameScene],
+                scale: {
+                    mode: Phaser.Scale.NONE
+                }
+            });
+
+            // 3. 綁定開始與重新開始按鈕事件
+            const triggerStart = () => {
+                const scene = phaserGame.scene.getScene('MainGameScene');
+                if (scene) {
+                    scene.events.emit('start-game');
+                }
+            };
+
+            ui.startBtn.addEventListener('click', triggerStart);
+            ui.restartBtn.addEventListener('click', triggerStart);
+
+            // 4. 視窗縮放時同步調整 PixiJS 與 Phaser 尺寸
+            window.addEventListener('resize', () => {
+                const newRect = stageEl.getBoundingClientRect();
+                if (newRect.width > 0 && newRect.height > 0) {
+                    PixiRenderer.resize(newRect.width, newRect.height);
+                    phaserGame.scale.resize(newRect.width, newRect.height);
+                }
+            });
+        };
+    </script>
+</body>
+</html>
